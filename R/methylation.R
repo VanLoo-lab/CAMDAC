@@ -412,13 +412,19 @@ hdi_norm_approx <- function(m, um, mn, umn, p, CN){
 
 # Calculate HDI of mt by normal approximation
 calculate_m_t_hdi_norm <- function(meth_c){
+    # `hdi_norm_approx` recomputes the point estimate internally and centres the
+    # interval on it, so it must be given the same copy number that
+    # `deconvolve_bulk_methylation` used for `m_t_raw`, i.e. CG_CN and not CN.
+    # These differ at CG-forming/destroying SNPs, where passing CN centred the
+    # interval on a different estimate than the one reported. The RRBS
+    # (`HDIofMCMC`) and Monte Carlo (`calculate_m_t_hdi`) paths both use CG_CN.
     meth_c_hdi = hdi_norm_approx(
         meth_c$M,
         meth_c$UM,
         meth_c$M_n,
         meth_c$UM_n,
         meth_c$p,
-        meth_c$CN
+        meth_c$CG_CN
     )
     meth_c = cbind(meth_c, meth_c_hdi)
     return(meth_c)
