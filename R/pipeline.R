@@ -7,6 +7,14 @@
 #' @param config Configuration built with `CamConfig()`.
 #' @export
 pipeline <- function(tumor, germline, infiltrates, origin, config) {
+  # `fst` is OpenMP-backed and is not fork-safe: it registers no
+  # `pthread_atfork` handler, unlike data.table, which pins itself to one thread
+  # in forked children. Pinning fst here makes every fork site safe without
+  # touching data.table, which is what `OMP_NUM_THREADS=1` used to do and why
+  # that workaround cost so much throughput (see known issues 2.1 and 4.3).
+  # fst I/O is a small fraction of runtime, so the cost here is negligible.
+  fst::threads_fst(1)
+
   if (config$bsseq == "wgbs"){
     logging::loginfo("WGBS analysis pipline selected.", logger="CAMDAC")
     pipeline_wgbs(tumor, germline, infiltrates, origin, config)

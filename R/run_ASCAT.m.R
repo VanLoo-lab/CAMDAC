@@ -640,7 +640,12 @@ LogR_correction = function(dt_sample,dt_SNPs,build,chr_names,min_normal,
   chrom_idx = 1:23
   if(build=="hg19"){replic_files = paste0(replic_timing_file_prefix, chrom_idx, ".fst")}
   if(build=="hg38"){replic_files = paste0(replic_timing_file_prefix, chrom_idx,"_",build,".fst")}
-  replic_data = data.table(do.call(rbind, parallel::mclapply(replic_files, fst::read_fst, mc.cores = n_cores)))
+  # Read serially. `fst` is OpenMP-backed and registers no `pthread_atfork`
+  # handler, so calling it inside a forked child deadlocks when the parent has
+  # not already initialised fst -- which is exactly the resume path, where
+  # allele counting was skipped. These are 23 small files; forking to read them
+  # bought nothing. See known issues 2.1.
+  replic_data = data.table(do.call(rbind, lapply(replic_files, fst::read_fst)))
   
   # format replication timing data
   cols <- colnames(replic_data)
