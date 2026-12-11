@@ -90,7 +90,9 @@ calculate_counts_hdi <- function(M, UM, n_cores = 1, itersplit = 5e5) {
 
 # Return allele counts data restricted to methylation sites and formatted for
 # downstream deconvolution and DMP identification
-process_methylation <- function(allele_counts, min_meth_loci_reads = 3) {
+process_methylation <- function(allele_counts, min_meth_loci_reads = 3,
+                               het_baf = c(0.15, 0.85)) {
+  stopifnot(is.numeric(het_baf), length(het_baf) == 2, het_baf[1] < het_baf[2])
   # Limit data to CpG/CCGG sites with methylation data.
   methyl <- allele_counts[width > 1 & !is.na(m) & total_counts_m > min_meth_loci_reads]
   rm(allele_counts)
@@ -98,7 +100,7 @@ process_methylation <- function(allele_counts, min_meth_loci_reads = 3) {
   # Annotate heterozygous SNPs for downstream CG-SNP investigation
   # FEATURE: BAF is already counted in allele_counts,
   # therefore this label may be more appropriate earlier in the pipeline
-  methyl[, SNP := fifelse(!is.na(BAF) & (BAF >= 0.15) & (BAF <= 0.85), 1, 0)]
+  methyl[, SNP := fifelse(!is.na(BAF) & (BAF >= het_baf[1]) & (BAF <= het_baf[2]), 1, 0)]
 
   # Add column of methylation coverage as cov.
   methyl[, cov := total_counts_m]

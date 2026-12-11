@@ -29,6 +29,8 @@
 #' SNPs to be included (default:1)
 #' @param n_cores Numerical value correspdonding to the number of cores for parallel processing
 #' @param reference_panel_coverage Path to the reference panel for the coverage.
+#' @param het_baf Numeric of length 2, the normal BAF window used to call a
+#'   germline SNP heterozygous. See the `het_baf` argument to `CamConfig()`.
 #'
 #' @return Three text files with all the CpG loci and their SNP and/or CpG methylation info 
 #' @keywords internal
@@ -36,8 +38,10 @@ run_ASCAT.m <- function (patient_id,sample_id,sex,
                          patient_matched_normal_id=NULL,
                          path,path_to_CAMDAC,build,
                          min_normal=10,min_tumour=1,
-                         n_cores=1, reference_panel_coverage=NULL){
+                         n_cores=1, reference_panel_coverage=NULL,
+                         het_baf=c(0.15, 0.85)){
  
+  stopifnot(is.numeric(het_baf), length(het_baf) == 2, het_baf[1] < het_baf[2])
   if(getOption("scipen")==0){options(scipen = 999)}
   normal_id <- ifelse(is.null(patient_matched_normal_id), "none", patient_matched_normal_id)
   
@@ -55,9 +59,9 @@ run_ASCAT.m <- function (patient_id,sample_id,sex,
   if(sample_id==normal_id){
     if(is.null(reference_panel_coverage)){
     # Annotate SNP type
-    dt_normal[, type := factor(ifelse(BAF < 0.15,"Homozygous",
-                               ifelse(BAF > 0.85,"Homozygous",
-                               ifelse(BAF >= 0.15 & BAF <= 0.85, "Heterozygous",
+    dt_normal[, type := factor(ifelse(BAF < het_baf[1],"Homozygous",
+                               ifelse(BAF > het_baf[2],"Homozygous",
+                               ifelse(BAF >= het_baf[1] & BAF <= het_baf[2], "Heterozygous",
                                NA))), 
                              levels = c("Homozygous", "Heterozygous"))]
       cols <- c(cols, "type")
@@ -298,7 +302,8 @@ run_ASCAT.m <- function (patient_id,sample_id,sex,
     # chr = All SNP loci from 1:n split in different lists where gaps of more than 1Mb are
     # found or chromosome borders
     
-    ascat.m.plotRawData(ascat.bc, raw_LogR=dt_sample_SNPs$LogR_t, pch = 10, cex = 0.2, lim_logR = 2.5)
+    ascat.m.plotRawData(ascat.bc, raw_LogR=dt_sample_SNPs$LogR_t, pch = 10, cex = 0.2, lim_logR = 2.5,
+                        het_baf = het_baf)
     save(ascat.bc, file = paste(patient_id, sample_id, "ascat.bc.RData", sep = "."))
     logging::logdebug("ASCAT object created.", logger="CAMDAC")
     
@@ -393,7 +398,7 @@ run_ASCAT.m <- function (patient_id,sample_id,sex,
       outfile=paste(patient_id, sample_id, "normal_SNP_data.pdf", sep = "_")
       
       # run plot function
-      plot_normal_SNP_info(dt=dt,outfile=outfile,min=min)
+      plot_normal_SNP_info(dt=dt,outfile=outfile,min=min,het_baf=het_baf)
       logging::logdebug("Normal BAF plots generated.", logger="CAMDAC")
     }
 
@@ -788,16 +793,19 @@ ascat.m.plotSegmentedData <- function (ASCATobj, lim_logR=2)
 #' @param pch type of data points in plot
 #' @param cex size of data points in plot
 #' @param lim_logR y-axis limits on logR plot
+#' @param het_baf Numeric of length 2, the normal BAF window used to colour
+#'   points by germline genotype. See `CamConfig()`.
 #' 
 #' @return Produces png files showing the logR and BAF values for tumour and germline samples
 #' @author Peter Van Loo
 #' @keywords internal
 
-ascat.m.plotRawData = function(ASCATobj, raw_LogR, pch, cex, lim_logR) {
+ascat.m.plotRawData = function(ASCATobj, raw_LogR, pch, cex, lim_logR,
+                               het_baf = c(0.15, 0.85)) {
   
   print.noquote("Plotting tumor data")
   for (i in 1:dim(ASCATobj$Tumor_LogR)[2]) {
-    colls <- ifelse(ASCATobj$Germline_BAF[,i] < 0.85 & ASCATobj$Germline_BAF[,i] > 0.15, "red", "grey")
+    colls <- ifelse(ASCATobj$Germline_BAF[,i] < het_baf[2] & ASCATobj$Germline_BAF[,i] > het_baf[1], "red", "grey")
     # set point colours to show SNP germline genotype
     png(filename = paste(ASCATobj$samples[i],".tumour.png",sep=""), width = 2000, height = 1250, res = 200)
     par(mar = c(0.5,5,5,0.5), mfrow = c(3,1), cex = 0.4, cex.main=3, cex.axis = 2,
@@ -1084,13 +1092,15 @@ plot_SNP_info <- function (dt, outfile, min) {
 #'
 #' @param dt data.table with SNP info
 #' @param outfile character srting with output pdf filename
+#' @param het_baf Numeric of length 2, the normal BAF window used to call a
+#'   germline SNP heterozygous. See `CamConfig()`.
 #' 
 #' @return pdf
 #' @author Elizabeth Larose Cadieux
 #' @keywords internal
-plot_normal_SNP_info <- function (dt, outfile, min) {
-  tmp <- dt[BAF>=0.15 & BAF <= 0.85 & !is.na(BAF),]
-  tmp2 <- table(cut(tmp$BAF, breaks = (0.85-0.15)/0.01))
+plot_normal_SNP_info <- function (dt, outfile, min, het_baf = c(0.15, 0.85)) {
+  tmp <- dt[BAF>=het_baf[1] & BAF <= het_baf[2] & !is.na(BAF),]
+  tmp2 <- table(cut(tmp$BAF, breaks = (het_baf[2]-het_baf[1])/0.01))
   tmp2 <- unname(tmp2[which.max(tmp2)])*9/10
   p4 <- ggplot(data = tmp, aes(x=BAF,y=ggplot2::after_stat(count),color = type,fill = type)) +
     geom_histogram(binwidth = 0.01, alpha = 0.25) + theme_minimal() +

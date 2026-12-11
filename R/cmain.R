@@ -428,7 +428,8 @@ cmain_make_methylation_profile <- function(sample, config) {
 
   logging::loginfo("Preprocessing methylation data: %s", sample$id, logger="CAMDAC")
   allele_counts <- data.table::fread(ac_file)
-  methylation <- process_methylation(allele_counts, min_meth_loci_reads = config$min_cov)
+  methylation <- process_methylation(allele_counts, min_meth_loci_reads = config$min_cov,
+                                     het_baf = get_het_baf(config))
   rm(allele_counts)
 
   logging::loginfo("Calculating HDI: %s", sample$id, logger="CAMDAC")
