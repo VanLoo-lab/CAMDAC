@@ -117,7 +117,8 @@ pipeline_rrbs <- function(tumor, germline, infiltrates, origin, config){
       min_tumor = config$min_cov, min_normal = config$min_normal_cov, mq = config$min_mapq,
       sex = s$sex, path = config$outdir,
       pipeline_files = config$refs, build = config$build,
-      n_cores = config$n_cores, paired_end = is_pe(config), segments_bed=config$regions
+      n_cores = config$n_cores, paired_end = is_pe(config), segments_bed=config$regions,
+      het_baf = get_het_baf(config)
     )
   }
 
@@ -177,7 +178,8 @@ pipeline_rrbs <- function(tumor, germline, infiltrates, origin, config){
         patient_matched_normal_id = germline$id,
         path, pipeline_files, build,
         min_normal, min_tumor,
-        n_cores, reference_panel_coverage = NULL
+        n_cores, reference_panel_coverage = NULL,
+        het_baf = get_het_baf(config)
     )
   } else {
       logging::loginfo("CNA file already exists: %s", cna_file, logger="CAMDAC")
@@ -191,7 +193,8 @@ pipeline_rrbs <- function(tumor, germline, infiltrates, origin, config){
       normal_origin_proxy_id = origin$id,
       path, min_normal, min_tumor, n_cores,
       reference_panel_normal_infiltrates = NULL,
-      reference_panel_normal_origin = NULL
+      reference_panel_normal_origin = NULL,
+      het_baf = get_het_baf(config)
   )
 
   # Get purified methylation rate
@@ -218,7 +221,8 @@ pipeline_rrbs <- function(tumor, germline, infiltrates, origin, config){
 }
 
 preprocess_rrbs_normal <- function(patient_id, sample_id, bam_file, min_tumor,
-                              min_normal, mq, sex, path, pipeline_files, build, n_cores, paired_end, segments_bed) {
+                              min_normal, mq, sex, path, pipeline_files, build, n_cores, paired_end, segments_bed,
+                              het_baf = c(0.15, 0.85)) {
 
     # For normals, CAMDAC-RRBS expects same ID
     normal_id = sample_id
@@ -263,7 +267,8 @@ preprocess_rrbs_normal <- function(patient_id, sample_id, bam_file, min_tumor,
           patient_matched_normal_id = normal_id,
           path = path, path_to_CAMDAC = pipeline_files, build = build,
           min_normal = min_normal, min_tumour = NULL,
-          n_cores = n_cores, reference_panel_coverage = NULL
+          n_cores = n_cores, reference_panel_coverage = NULL,
+          het_baf = het_baf
       )
       
       loginfo("SNP files created.")
@@ -284,7 +289,8 @@ preprocess_rrbs_normal <- function(patient_id, sample_id, bam_file, min_tumor,
             normal_origin_proxy_id = normal_id,
             path, min_normal, min_tumor, n_cores,
             reference_panel_normal_infiltrates = NULL,
-            reference_panel_normal_origin = NULL
+            reference_panel_normal_origin = NULL,
+            het_baf = het_baf
         )
       loginfo("Mehylation files created.")
     } else {

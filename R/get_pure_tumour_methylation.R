@@ -184,7 +184,7 @@ get_pure_tumour_methylation <- function(patient_id,sample_id,sex,
 
   # save DMPs in standard BED4 format
   output_file = file.path(path_output, "CAMDAC_purified_tumour.bed")
-  write.table(tmp, file=output_file, sep='\t', col.names = TRUE, quote=FALSE)
+  write.table(tmp, file=output_file, sep='\t', col.names = TRUE, row.names = FALSE, quote=FALSE)
 
   # checkpoint
   logging::loginfo(paste0("CAMDAC pure tumour methylation rates saved in BED4 format at ", output_file), logger="CAMDAC") 

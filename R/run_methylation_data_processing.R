@@ -50,7 +50,10 @@ run_methylation_data_processing <- function (patient_id,sample_id,
                                              normal_origin_proxy_id,
                                              path,min_normal=10,min_tumour=3,n_cores,
                                              reference_panel_normal_infiltrates=NULL,
-                                             reference_panel_normal_origin=NULL){
+                                             reference_panel_normal_origin=NULL,
+                                             het_baf=c(0.15, 0.85)){
+
+stopifnot(is.numeric(het_baf), length(het_baf) == 2, het_baf[1] < het_baf[2])
     
 if(getOption("scipen")==0){options(scipen = 999)}
 # define normals
@@ -154,7 +157,8 @@ if(sample_id%in%normal_ids){cat("Normal methylation rates plots generated\n")}
 
 # Format methylation into Granges and apply mim CpG coverage treshold for DMP calculation
 dt_sample_m <- format_methylation_df(dt=dt_sample_m,sample_id=sample_id,normal_id=normal_ids,
-                                     suffix=suffix,path_output=path_output,n_cores=n_cores)
+                                     suffix=suffix,path_output=path_output,n_cores=n_cores,
+                                     het_baf=het_baf)
 
 # Assign matched normal and compute HDI
 if(!sample_id%in%normal_ids){
@@ -264,6 +268,8 @@ if(!sample_id%in%normal_ids){
 
 #' Format methylation rates
 #' \code{format_methylation_df}
+#' @param het_baf Numeric of length 2, the normal BAF window used to flag CpGs
+#'   overlapping a heterozygous SNP. See `CamConfig()`.
 #'
 #' @param dt data.table containing the methylation information for each CpG
 #' @param sample_id sample ID
@@ -277,7 +283,9 @@ if(!sample_id%in%normal_ids){
 #'
 #' @return A GRanges object with all the CpG loci, their coverage, counts methylated and methylation rate
 #' @keywords internal
-format_methylation_df <- function (dt,sample_id,normal_ids,path_output,n_cores,suffix,trim=FALSE) {
+format_methylation_df <- function (dt,sample_id,normal_ids,path_output,n_cores,suffix,trim=FALSE,
+                                   het_baf=c(0.15, 0.85)) {
+  stopifnot(is.numeric(het_baf), length(het_baf) == 2, het_baf[1] < het_baf[2])
   
   # Get total cov (UM includes hetorozygous SNP non-CpG allele counts)
   dt[, cov := UM + M]
@@ -287,7 +295,7 @@ format_methylation_df <- function (dt,sample_id,normal_ids,path_output,n_cores,s
   rm(cols)
                        
   # Annotate heterozygous SNPs
-  dt[, SNP := ifelse(!is.na(BAF) & BAF >= 0.15 & BAF <= 0.85, 1, 0)]
+  dt[, SNP := ifelse(!is.na(BAF) & BAF >= het_baf[1] & BAF <= het_baf[2], 1, 0)]
   # dt[, table(SNP)]
 
   # Remove positions tetranucleotide or dinucleotide which are duplicated 

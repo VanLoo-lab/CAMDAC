@@ -290,7 +290,8 @@ camdac_winsorize_tsnps <- function(tumour, config) {
   # Read data, winsorize BAF, delete outliers at 0/1 & write
   tsnps_output_file <- CAMDAC::get_fpath(tumour, config, "tsnps")
   tsnps <- data.table::fread(tsnps_output_file)
-  tsnps_hets <- tsnps[between(BAFr_n, 0.15, 0.85), .(chrom, POS, BAFr)]
+  het_baf <- get_het_baf(config)
+  tsnps_hets <- tsnps[between(BAFr_n, het_baf[1], het_baf[2]), .(chrom, POS, BAFr)]
   baf_outliers <- winsorize(tsnps_hets$BAFr)$outliers
 
   # CAMDAC rule : We remove winsorize outliers that are within BAF 0 and 1

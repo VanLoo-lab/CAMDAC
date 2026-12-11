@@ -132,7 +132,7 @@ get_differential_methylation <-
 
   # save DMPs in standard BED5 format
   output_file2 = file.path(path_output, "CAMDAC_DMPs.bed")
-  write.table(CAMDAC_DMPs, file=output_file2, sep='\t', col.names = TRUE, quote=FALSE)
+  write.table(CAMDAC_DMPs, file=output_file2, sep='\t', col.names = TRUE, row.names = FALSE, quote=FALSE)
   
   # checkpoint
   logging::loginfo(paste0("CAMDAC DMPs saved in BED5 format at ", output_file2, "\n"), logger="CAMDAC") 
@@ -230,7 +230,7 @@ get_differential_methylation <-
       colnames(CAMDAC_DMRs) <- cols2
 
       # save DMPs in standard BED5 format
-      write.table(CAMDAC_DMRs, file=output_file5, sep='\t', col.names = TRUE, quote=FALSE)
+      write.table(CAMDAC_DMRs, file=output_file5, sep='\t', col.names = TRUE, row.names = FALSE, quote=FALSE)
       rm(cols1, cols2, output_file5)
 
   }
