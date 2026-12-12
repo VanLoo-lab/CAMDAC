@@ -71,10 +71,15 @@ unique_calculate_counts_hdi <- function(M, UM, n_cores = 1, itersplit = 5e5) {
   return(res)
 }
 
-calculate_counts_hdi <- function(M, UM, n_cores = 1, itersplit = 5e5) {
+calculate_counts_hdi <- function(M, UM, n_cores = 1, itersplit = 5e5, digits = 5) {
   # Calculate HDI and bind to original data. Adds columns "m_x_low" and "m_x_high"
+  # `digits = NULL` keeps full precision. The WGBS path rounds to 5 digits, which
+  # is its long-standing behaviour; the RRBS path never rounded, so it passes NULL
+  # to keep its outputs bit-comparable with earlier releases.
   u_hdi <- unique_calculate_counts_hdi(M, UM, n_cores = n_cores, itersplit = itersplit)
-  u_hdi <- round(u_hdi, digits = 5)
+  if (!is.null(digits)) {
+    u_hdi <- round(u_hdi, digits = digits)
+  }
   # Combine original data with HDI in order
   hdi_data <- merge(
     data.table(M = M, UM = UM, i = seq(length(M))),

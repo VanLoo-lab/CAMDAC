@@ -147,7 +147,6 @@ get_pure_tumour_methylation <- function(patient_id,sample_id,sex,
 
   # Set vars for m_t HDI calculation 
   n <- nrow(dt_mt)
-  HDI <- cbind.data.frame(numeric(n), numeric(n))
   M_b=dt_mt$M_b ; UM_b=dt_mt$UM_b
   if("M_n" %in% colnames(dt_mt)){
       M_n=dt_mt$M_n ; UM_n=dt_mt$UM_n
@@ -158,11 +157,10 @@ get_pure_tumour_methylation <- function(patient_id,sample_id,sex,
   CN=dt_mt$CG_CN
   CN_n=dt_mt$CG_CN_n
 
-  # Compute the tumour methylation rate HDI 
-  HDI[,1:2] <- t(parallel::mcmapply(function(M_b,UM_b,M_n,UM_n,p,CN, CN_n)
-                          HDIofMCMC(M_b,UM_b,M_n,UM_n,p,CN,CN_n, 0.99),
-                          M_b,UM_b,M_n,UM_n,p,CN,CN_n,mc.cores=n_cores))             
-  dt_mt[,  c("m_t_low", "m_t_high") := as.list(HDI)]
+  # Compute the tumour methylation rate HDI
+  HDI <- hdi_mt_chunked(M_b, UM_b, M_n, UM_n, p, CN, CN_n,
+                        credMass = 0.99, n_cores = n_cores)
+  dt_mt[,  c("m_t_low", "m_t_high") := list(HDI[, 1L], HDI[, 2L])]
   dt_mt[, "CG_CN_n" := NULL]
   
   # set output filename
@@ -326,6 +324,53 @@ dt <- dt[!is.na(m_t_raw), ]
 
 return(dt)
 }
+
+# Compute the purified tumour methylation rate HDI for a vector of CpGs.
+#
+# This used to be `parallel::mcmapply(..., mc.cores = n_cores)` over one CpG at
+# a time, which forked over a multi-gigabyte data.table and died at 64 GB.
+# See `run_in_chunks` in helpers.R for why, and known issues 4.4.
+#
+# The arithmetic is untouched: this still calls `HDIofMCMC` once per CpG, in
+# order. Note that `HDIofMCMC` draws from `rbeta`, so results were never
+# reproducible across runs (known issues 2.5); the serial path here consumes
+# the stream in plain row order, which at least makes `n_cores = 1` runs
+# reproducible under `set.seed()`.
+hdi_mt_chunked <- function(M_b, UM_b, M_n, UM_n, p, CN, CN_n,
+                           credMass = 0.99, n_cores = 1, chunk = 5e4) {
+  n <- length(M_b)
+  stopifnot(length(UM_b) == n, length(M_n) == n, length(UM_n) == n,
+            length(CN) == n, length(CN_n) == n, length(p) == 1L)
+  if (n == 0L) {
+    return(matrix(numeric(0L), nrow = 0L, ncol = 2L))
+  }
+
+  parts <- lapply(chunk_indices(n, chunk), function(ii) {
+    list(M_b = M_b[ii], UM_b = UM_b[ii], M_n = M_n[ii],
+         UM_n = UM_n[ii], CN = CN[ii], CN_n = CN_n[ii])
+  })
+
+  # `.hdifun` is passed in rather than looked up, so the worker does not depend
+  # on how CAMDAC was made visible (installed, `load_all`, or plain `source`).
+  run_part <- function(z, .hdifun, .p, .credMass) {
+    out <- matrix(0, length(z$M_b), 2L)
+    for (k in seq_along(z$M_b)) {
+      out[k, ] <- .hdifun(z$M_b[k], z$UM_b[k], z$M_n[k], z$UM_n[k],
+                          .p, z$CN[k], z$CN_n[k], .credMass)
+    }
+    out
+  }
+  environment(run_part) <- baseenv()
+
+  res <- run_in_chunks(parts, run_part, .hdifun = HDIofMCMC,
+                       .p = p, .credMass = credMass,
+                       n_cores = n_cores, set_rng_stream = TRUE)
+
+  out <- do.call(rbind, res)
+  dimnames(out) <- NULL
+  out
+}
+
 
 # Calculate HDI by simulation
 #

@@ -283,13 +283,32 @@ get_DMPs <- function (path, patient_id, sample_id, df, prob=0.99, n_cores) {
   n <-length(df$M_b)
   result <- cbind(numeric(n))
 
-  # Get DMPs
-  result[,1] <- parallel::mcmapply(function(alpha_n,beta_n,alpha_b,beta_b) {
-    prob_hypo <- NULL
-    prob_hypo <- h(alpha_n = alpha_n, beta_n=beta_n, alpha_b=alpha_b, beta_b=beta_b)
-    if(is.null(prob_hypo)){prob_hypo <- NA}
-    return(prob_hypo)
-  }, alpha_n=alpha_n,beta_n=beta_n,alpha_b=alpha_b,beta_b=beta_b,mc.cores=n_cores)
+  # Get DMPs.
+  # This used to be `parallel::mcmapply(..., mc.cores = n_cores)` over one CpG
+  # at a time, which forked over a multi-gigabyte data.table and died at 64 GB.
+  # See `run_in_chunks` in helpers.R for why, and known issues 4.4.
+  #
+  # `h` is deterministic, so this is bit-identical to the previous version; it
+  # is not a change of method. `h` is defined inside this function, so its
+  # environment is this call frame and serialising it would drag `df` out to
+  # every worker -- reset it to baseenv() first. `h`'s body only calls base
+  # functions, so nothing is lost.
+  h_worker <- h
+  environment(h_worker) <- baseenv()
+  run_part <- function(z, .h) {
+    vapply(seq_along(z$alpha_n), function(k) {
+      prob_hypo <- .h(alpha_n = z$alpha_n[k], beta_n = z$beta_n[k],
+                      alpha_b = z$alpha_b[k], beta_b = z$beta_b[k])
+      if (is.null(prob_hypo)) NA_real_ else as.numeric(prob_hypo)
+    }, numeric(1))
+  }
+  environment(run_part) <- baseenv()
+  parts <- lapply(chunk_indices(n, 5e4), function(ii) {
+    list(alpha_n = alpha_n[ii], beta_n = beta_n[ii],
+         alpha_b = alpha_b[ii], beta_b = beta_b[ii])
+  })
+  result[,1] <- unlist(run_in_chunks(parts, run_part, .h = h_worker,
+                                     n_cores = n_cores), use.names = FALSE)
   
   # Cap and flip probabilities where necessary
   tmp_m_b <- alpha_b/(alpha_b+beta_b)

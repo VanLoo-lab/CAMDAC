@@ -440,3 +440,47 @@ camdac_to_bedgraph <- function(x, outfile){
     return(outfile)
 }
 
+
+
+# Apply `fun` to a list of small, self-contained chunks using PSOCK workers.
+#
+# The package used to reach for `parallel::mclapply`/`mcmapply` for this kind of
+# row-wise work. Those fork, and a forked child accumulates copy-on-write pages
+# as R's garbage collector walks the object headers of the parent's heap. When
+# the parent is holding a multi-gigabyte data.table -- as it is during
+# deconvolution and DMP calling -- peak memory grows as roughly
+# `n_cores x parent heap`, which is why both steps died at 64 GB on a 4.3M-CpG
+# RRBS sample (known issues 4.4).
+#
+# PSOCK workers start from a clean heap and are sent only the chunk they are
+# given, so peak memory is bounded by chunk size and is independent of how large
+# the table is in the parent.
+#
+# Two things to get right when calling this:
+#   * `fun` is serialised to the workers along with its enclosing environment.
+#     Pass a function that closes over nothing large, or reset its environment
+#     with `environment(fun) <- baseenv()` first, or the big table travels with
+#     it and the saving is lost.
+#   * set `set_rng_stream = TRUE` whenever `fun` draws random numbers. PSOCK
+#     workers do not inherit the parent's RNG state; without an explicit stream
+#     they fall back on self-seeding from the clock and their pid.
+run_in_chunks <- function(parts, fun, ..., n_cores = 1, set_rng_stream = FALSE) {
+    n_cores <- max(1L, min(as.integer(n_cores), length(parts)))
+    if (n_cores == 1L) {
+        return(lapply(parts, fun, ...))
+    }
+    cl <- parallel::makeCluster(n_cores)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    if (isTRUE(set_rng_stream)) {
+        parallel::clusterSetRNGStream(cl)
+    }
+    parallel::parLapply(cl, parts, fun, ...)
+}
+
+
+# Split `seq_len(n)` into contiguous index chunks of at most `chunk` elements.
+chunk_indices <- function(n, chunk) {
+    chunk <- max(1L, as.integer(chunk))
+    lapply(seq.int(1L, n, by = chunk),
+           function(s) seq.int(s, min(s + chunk - 1L, n)))
+}

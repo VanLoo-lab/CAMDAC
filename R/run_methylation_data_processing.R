@@ -190,19 +190,19 @@ if(!sample_id%in%normal_ids){
       # Ensure there are no NAs
       dt_normal_m <- dt_normal_m[!is.na(m_n),]
 
-      # Calculate HDI for the methylation rate
-      n<- nrow(dt_normal_m)
-      M=dt_normal_m$M_n;UM=dt_normal_m$UM_n
-      vec <- cbind.data.frame(low=numeric(length=n), high=numeric(length=n))
-      vec[,1:2]<- do.call(rbind, parallel::mclapply(1:n, function(i,M,UM) 
-          HDIofICDF(ICDFname=qbeta, credMass=.99, shape1=M[i]+1, shape2=UM[i]+1),
-                                        mc.cores=n_cores, M=M, UM=UM))
+      # Calculate HDI for the methylation rate.
+      # This is the HDI of a single Beta(M+1, UM+1) posterior, so it depends on
+      # nothing but the count pair. `calculate_counts_hdi` therefore solves it
+      # once per *distinct* (M, UM) and joins the answer back, which collapses
+      # millions of CpGs onto ~100k optimisations. See known issues 4.4.
+      vec <- calculate_counts_hdi(dt_normal_m$M_n, dt_normal_m$UM_n,
+                                  n_cores = n_cores, digits = NULL)
       # Checkpoint
       logging::logdebug("Reference profile methylation rates 99% highest density intervals annotated.", logger="CAMDAC")
 
       # Add HDI to data.table
-      dt_normal_m[, as.character(c("m_n_low", "m_n_high")) := as.list(vec)]
-      rm(n,M,UM,vec)
+      dt_normal_m[, as.character(c("m_n_low", "m_n_high")) := vec]
+      rm(vec)
 
       # re-order and rename columns
       dt_normal_m <- dt_normal_m[, .SD, .SDcols=c("CHR", "start", "end", "M_n", "UM_n", "m_n", "cov_n", "m_n_low", "m_n_high")]
@@ -320,17 +320,13 @@ format_methylation_df <- function (dt,sample_id,normal_ids,path_output,n_cores,s
   dt <- dt[, .SD, .SDcols=c("CHR", "start", "end", "M","UM","m","cov")] 
   dt <- dt[!is.na(m),] # ensure no NAs are introduce by dedup
   
-  # Calculate HDI for the methylation rate
-  n<- nrow(dt)
-  M=dt$M;UM=dt$UM
-  vec <- cbind.data.frame(low=numeric(length=n), high=numeric(length=n))
-  vec[,1:2]<- do.call(rbind, parallel::mclapply(1:n, function(i,M,UM) 
-                      HDIofICDF(ICDFname=qbeta, credMass=.99, shape1=M[i]+1, shape2=UM[i]+1),
-                                mc.cores=n_cores, M=M, UM=UM))
+  # Calculate HDI for the methylation rate.
+  # Deduplicated on (M, UM) -- see the matching comment above and known issues 4.4.
+  vec <- calculate_counts_hdi(dt$M, dt$UM, n_cores = n_cores, digits = NULL)
 
   # Add HDI to data.table
-  dt[, as.character(c("m_x_low", "m_x_high")) := as.list(vec)]
-  rm(n,M,UM,vec)
+  dt[, as.character(c("m_x_low", "m_x_high")) := vec]
+  rm(vec)
  
   # format column names
   colnames(dt)[4:ncol(dt)] <-
