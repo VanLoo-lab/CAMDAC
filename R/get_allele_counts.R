@@ -229,9 +229,36 @@ get_allele_counts <- function (i , patient_id, sample_id, sex, bam_file, mq=0,
     # Take only reads without indels or clipping to avoid wrong allele counting
     # df_pileup <- df_pileup[grepl("^\\d+M$", cigar)]
     # or maybe simply remove the insertion and replace deletion with gaps?
+    # `explodeCigarOps`/`explodeCigarOpLengths` are vectorised over a cigar
+    # vector, but were being called one cigar at a time with `[[1]]`, once per
+    # read and twice over (seq and qual). From GenomicAlignments 1.46 these are
+    # deprecation shims that route through `.Deprecated` -> `wmsg` ->
+    # `strwrap`/`paste0`, i.e. they format a warning message on every call --
+    # which came to ~63% of allele counting. Resolve each DISTINCT cigar once
+    # here and look the answer up per read. Cigars repeat heavily, so this is a
+    # large win on older GenomicAlignments too, where the per-read calls cost
+    # real work rather than warning formatting. See known issues 4.5 and 4.1.
+    cigar_cache <- local({
+      # `has_indel` is defined below, so inline its test here.
+      u <- unique(df_pileup$cigar[grepl("[ID]", df_pileup$cigar)])
+      u <- u[!is.na(u)]
+      if (!length(u)) return(list(ops = list(), lens = list()))
+      ops  <- as.list(GenomicAlignments::explodeCigarOps(u))
+      lens <- as.list(GenomicAlignments::explodeCigarOpLengths(u))
+      names(ops) <- names(lens) <- u
+      list(ops = ops, lens = lens)
+    })
+
     clean_read <- function(seq, cigar, gap = "-") {
-      cigar_ops <- GenomicAlignments::explodeCigarOps(cigar)[[1]]
-      cigar_lens <- GenomicAlignments::explodeCigarOpLengths(cigar)[[1]]
+      cigar <- as.character(cigar)
+      cigar_ops <- cigar_cache$ops[[cigar]]
+      cigar_lens <- cigar_cache$lens[[cigar]]
+      if (is.null(cigar_ops)) {   # cigar not seen when the cache was built
+        cigar_ops <- GenomicAlignments::explodeCigarOps(cigar)[[1]]
+        cigar_lens <- GenomicAlignments::explodeCigarOpLengths(cigar)[[1]]
+      }
+      cigar_ops <- as.character(cigar_ops)
+      cigar_lens <- as.integer(cigar_lens)
       seq_vec <- unlist(strsplit(as.character(seq), ""))
       clean_seq <- character()
       seq_pos <- 1
